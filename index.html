@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lokalmart Odoo Schema Bridge</title>
+  <style>
+    :root{--bg:#0f172a;--card:#111827;--muted:#94a3b8;--text:#e5e7eb;--line:#263143;--accent:#f59e0b;--ok:#22c55e;--bad:#ef4444}
+    *{box-sizing:border-box} body{margin:0;background:linear-gradient(135deg,#0f172a,#111827);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    .wrap{max-width:1120px;margin:0 auto;padding:24px}.hero{display:grid;gap:12px;padding:22px;border:1px solid var(--line);border-radius:24px;background:rgba(17,24,39,.72);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+    h1{margin:0;font-size:28px}.sub{color:var(--muted);line-height:1.5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}@media(max-width:840px){.grid{grid-template-columns:1fr}}
+    .card{border:1px solid var(--line);border-radius:20px;background:rgba(17,24,39,.78);padding:16px}.card h2{font-size:18px;margin:0 0 12px}.row{display:grid;gap:8px;margin:10px 0}
+    label{font-size:13px;color:#cbd5e1}input,textarea{width:100%;border:1px solid #334155;border-radius:12px;background:#0b1220;color:var(--text);padding:11px;font:inherit}textarea{min-height:90px}
+    button{border:0;border-radius:12px;background:var(--accent);color:#111827;font-weight:700;padding:11px 14px;cursor:pointer;margin:4px 4px 4px 0}button.secondary{background:#334155;color:var(--text)}button.good{background:var(--ok);color:#06220f}
+    pre{white-space:pre-wrap;word-break:break-word;background:#020617;border:1px solid #1e293b;border-radius:16px;padding:14px;max-height:460px;overflow:auto}.pill{display:inline-block;padding:4px 8px;border-radius:999px;background:#1e293b;color:#cbd5e1;font-size:12px}.danger{color:#fecaca}.ok{color:#bbf7d0}.muted{color:var(--muted)}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <span class="pill">Lokalmart internal tool</span>
+      <h1>Odoo Schema Bridge</h1>
+      <div class="sub">App kecil untuk membaca field asli Odoo, audit file XLSX sebelum import, dan membuat JSON konteks yang bisa ditempel ke ChatGPT agar file berikutnya tidak salah field.</div>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2>1. Koneksi Odoo</h2>
+        <div class="row"><label>Odoo URL</label><input id="url" placeholder="https://edu-lokalmart.odoo.com"></div>
+        <div class="row"><label>Database</label><input id="db" placeholder="nama database Odoo"></div>
+        <div class="row"><label>Email/User</label><input id="username" placeholder="email login Odoo"></div>
+        <div class="row"><label>Password / API Key</label><input id="password" type="password" placeholder="lebih aman pakai API key"></div>
+        <button onclick="saveLocal()">Simpan di browser</button><button class="secondary" onclick="loadLocal()">Ambil tersimpan</button><button class="secondary" onclick="clearLocal()">Hapus</button>
+        <button class="good" onclick="testConnection()">Test koneksi</button>
+        <p class="muted">Credential tidak disimpan di server app ini. Tombol simpan hanya memakai localStorage browser kamu.</p>
+      </section>
+
+      <section class="card">
+        <h2>2. Scan Schema Odoo</h2>
+        <div class="row"><label>Model yang discan, pisahkan koma</label><textarea id="models">project.project,project.task,project.task.type,project.milestone,ir.model.fields,ir.model.data</textarea></div>
+        <button onclick="schemaScan()">Scan model</button><button class="secondary" onclick="downloadLast('schema-scan.json')">Download hasil</button>
+        <p class="muted">Hasil scan inilah yang nanti saya pakai agar tidak membuat kolom seperti <code>x_wbs_code</code> kalau field-nya belum ada.</p>
+      </section>
+
+      <section class="card">
+        <h2>3. Audit XLSX sebelum Import</h2>
+        <div class="row"><label>File XLSX</label><input id="file" type="file" accept=".xlsx,.xls"></div>
+        <button onclick="auditWorkbook()">Audit XLSX</button><button class="secondary" onclick="downloadLast('workbook-audit.json')">Download audit</button>
+        <p class="muted">Audit akan menandai kolom yang tidak ada di model target sebelum kamu klik import di importer utama.</p>
+      </section>
+
+      <section class="card">
+        <h2>4. Buat AI Context</h2>
+        <button onclick="aiContext()">Generate konteks untuk ChatGPT</button><button class="secondary" onclick="copyOutput()">Copy hasil</button><button class="secondary" onclick="downloadLast('lokalmart-ai-context.json')">Download JSON</button>
+        <p class="muted">Tempel hasil ini ke chat. Dari sini saya bisa membuat XLSX yang mengikuti database Odoo kamu, bukan asumsi.</p>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:16px">
+      <h2>Output</h2>
+      <pre id="out">Belum ada output.</pre>
+    </section>
+  </main>
+
+<script>
+let lastOutput = null;
+function conn(){return {url:url.value.trim(),db:db.value.trim(),username:username.value.trim(),password:password.value};}
+function setOut(obj){lastOutput=obj;out.textContent=JSON.stringify(obj,null,2)}
+function saveLocal(){localStorage.setItem('lm_odoo_conn', JSON.stringify({url:url.value,db:db.value,username:username.value})); alert('Disimpan di browser. Password/API key sengaja tidak disimpan.');}
+function loadLocal(){const v=JSON.parse(localStorage.getItem('lm_odoo_conn')||'{}'); url.value=v.url||''; db.value=v.db||''; username.value=v.username||'';}
+function clearLocal(){localStorage.removeItem('lm_odoo_conn'); alert('Data koneksi lokal dihapus.');}
+async function post(payload){out.textContent='Memproses...'; const r=await fetch('/api/bridge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); const j=await r.json(); setOut(j); return j;}
+async function testConnection(){await post({action:'test',connection:conn()});}
+async function schemaScan(){await post({action:'schema-scan',connection:conn(),models:models.value});}
+function readFileBase64(f){return new Promise((resolve,reject)=>{const rd=new FileReader();rd.onload=()=>resolve(String(rd.result).split(',')[1]);rd.onerror=reject;rd.readAsDataURL(f);});}
+async function auditWorkbook(){const f=file.files[0]; if(!f)return alert('Pilih XLSX dulu.'); const b64=await readFileBase64(f); await post({action:'workbook-audit',connection:conn(),fileBase64:b64,fileName:f.name});}
+async function aiContext(){const f=file.files[0]; const payload={action:'ai-context',connection:conn(),models:models.value}; if(f){payload.fileBase64=await readFileBase64(f); payload.fileName=f.name;} await post(payload);}
+function copyOutput(){navigator.clipboard.writeText(out.textContent); alert('Output disalin.');}
+function downloadLast(name){if(!lastOutput)return alert('Belum ada output.'); const blob=new Blob([JSON.stringify(lastOutput,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click();}
+loadLocal();
+</script>
+</body>
+</html>
